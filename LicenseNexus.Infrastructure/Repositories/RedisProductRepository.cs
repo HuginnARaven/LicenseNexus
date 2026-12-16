@@ -203,6 +203,9 @@ public class RedisProductRepository: IProductRepository
         
         await _cache.RemoveProductCacheAsync(product.Id);
         await _cache.CacheProductByIdAsync(product.Id);
+
+        // var redisKey = $"product:{productModel.Id}";
+        // await _redisDb.JSON().SetAsync(redisKey, "$", productModel);
     }
 
     public async Task PatchAsync(int id,  ProductPatchFieldsModel updates)

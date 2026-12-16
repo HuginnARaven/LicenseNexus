@@ -24,10 +24,7 @@ public static class ReadHeavyScenarioBuilder
 
                 return await Http.Send(httpClient, request); 
             })
-            .WithoutWarmUp() 
-            .WithLoadSimulations(
-                Simulation.RampingConstant(copies: concurrentUsers, during: warmUpDuration), 
-                Simulation.KeepConstant(copies: concurrentUsers, during: loadDuration) 
-            );
+            .WithWarmUpSimulations(Simulation.RampingConstant(copies: concurrentUsers, during: warmUpDuration))
+            .WithLoadSimulations(Simulation.KeepConstant(copies: concurrentUsers, during: loadDuration));
     }
 }

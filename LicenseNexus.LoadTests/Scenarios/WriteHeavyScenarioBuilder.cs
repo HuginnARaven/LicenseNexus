@@ -12,12 +12,12 @@ public class WriteHeavyScenarioBuilder
     public static ScenarioProps[] Build(
         HttpClient httpClient,
         string baseUrl,
-        int concurrentUsers,
+        int targetRps,
         TimeSpan warmUpDuration,
         TimeSpan loadDuration)
     {
-        int patchCopies = (int)Math.Round(concurrentUsers * 0.8);
-        int postCopies = concurrentUsers - patchCopies;
+        int patchCopies = (int)Math.Round(targetRps * 0.8);
+        int postCopies = targetRps - patchCopies;
         
         var patchScenario = Scenario.Create("write_heavy_patch", async context => 
             { 
@@ -34,11 +34,8 @@ public class WriteHeavyScenarioBuilder
 
                 return await Http.Send(httpClient, request); 
             })
-            .WithoutWarmUp()
-            .WithLoadSimulations(
-                Simulation.RampingConstant(copies: patchCopies, during: warmUpDuration),
-                Simulation.KeepConstant(copies: patchCopies, during: loadDuration)
-            );
+            .WithWarmUpSimulations(Simulation.RampingInject(rate: patchCopies, interval: TimeSpan.FromSeconds(1), during: warmUpDuration))
+            .WithLoadSimulations(Simulation.Inject(rate: patchCopies, interval: TimeSpan.FromSeconds(1), during: loadDuration));
         
         var postScenario = Scenario.Create("write_heavy_post", async context => 
             {
@@ -59,11 +56,8 @@ public class WriteHeavyScenarioBuilder
 
                 return Response.Fail(statusCode: response.StatusCode);
             })
-            .WithoutWarmUp()
-            .WithLoadSimulations(
-                Simulation.RampingConstant(copies: postCopies, during: warmUpDuration),
-                Simulation.KeepConstant(copies: postCopies, during: loadDuration)
-            );
+            .WithWarmUpSimulations(Simulation.RampingInject(rate: postCopies, interval: TimeSpan.FromSeconds(1), during: warmUpDuration))
+            .WithLoadSimulations(Simulation.Inject(rate: postCopies, interval: TimeSpan.FromSeconds(1), during: loadDuration));
         
         return new[] { patchScenario, postScenario };
     }

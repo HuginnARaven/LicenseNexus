@@ -6,28 +6,29 @@ namespace LicenseNexus.LoadTests.Helpers
 {
     public static class PayloadGenerator
     {
-        private static Faker<ProductFilterDto> FilterFaker;
-        private static Faker<ProductPatchFieldsDto> PatchFaker;
-        private static Faker<ProductRequestDto> PostFaker;
-        private static Faker<OrderRequestDto> OrderFaker;
-        private static Faker<OrderProductRequestDto> OrderProductFaker;
+        private readonly record struct ProductOrderMeta(int[] PriceIds, int QuantityMin, int QuantityMax);
+
+        private static Faker<ProductFilterDto> FilterFaker = null!;
+        private static Faker<ProductPatchFieldsDto> PatchFaker = null!;
+        private static Faker<ProductPatchFieldsDto> PartialPatchFaker = null!;
+        private static Faker<ProductRequestDto> PostFaker = null!;
+        private static Faker<OrderRequestDto> OrderFaker = null!;
+        private static Faker<OrderProductRequestDto> OrderProductFaker = null!;
         
-        private static Dictionary<int, ProductModel> ProductsMap = new();
-        private static int[] ProductIds = Array.Empty<int>();
-        private static int[] VendorIds = Array.Empty<int>();
-        private static int[] GroupIds = Array.Empty<int>();
-        private static int[] TypeIds = Array.Empty<int>();
-        private static int[] UnitMeasureIds = Array.Empty<int>();
-        private static int[] CurrencyIds = Array.Empty<int>();
-        private static int[] CustomerIds = Array.Empty<int>();
-        private static int[] OrderStatusIds = Array.Empty<int>();
-        private static string[] SearchTerms = Array.Empty<string>();
-        private static string[] TagNames = Array.Empty<string>();
+        private static Dictionary<int, ProductOrderMeta> ProductsMetaMap = new();
+        private static int[] ProductIds = [];
+        private static int[] VendorIds = [];
+        private static int[] GroupIds = [];
+        private static int[] TypeIds = [];
+        private static int[] UnitMeasureIds = [];
+        private static int[] CurrencyIds = [];
+        private static int[] CustomerIds = [];
+        private static int[] OrderStatusIds = [];
+        private static string[] SearchTerms = [];
+        private static string[] TagNames = [];
         
-        private static ProductFilterDto[] PreGeneratedFilters = Array.Empty<ProductFilterDto>();
-        private static string[] PreGeneratedSearchUrls = Array.Empty<string>();
-        
-        private static readonly Random Random = new();
+        private static ProductFilterDto[] PreGeneratedFilters = [];
+        private static string[] PreGeneratedSearchUrls = [];
         
         public static void Initialize(
             List<ProductModel> products, int[] vendorIds, int[] groupIds, 
@@ -35,8 +36,26 @@ namespace LicenseNexus.LoadTests.Helpers
             int[] customerIds, int[] orderStatusIds, string[] terms, 
             string[] tagNames)
         {
-            ProductsMap = products.ToDictionary(p => p.Id);
-            ProductIds = products.Select(p => p.Id).ToArray();
+            ProductsMetaMap = new Dictionary<int, ProductOrderMeta>(products.Count);
+            ProductIds = new int[products.Count];
+
+            for (var i = 0; i < products.Count; i++)
+            {
+                var p = products[i];
+                ProductIds[i] = p.Id;
+
+                var priceIds = new int[p.Prices.Count];
+                for (var j = 0; j < p.Prices.Count; j++)
+                {
+                    priceIds[j] = p.Prices[j].Id;
+                }
+
+                ProductsMetaMap[p.Id] = new ProductOrderMeta(
+                    priceIds,
+                    p.Attributes.QuantityMin,
+                    p.Attributes.QuantityMax);
+            }
+
             VendorIds = vendorIds;
             GroupIds = groupIds;
             TypeIds = typeIds;
@@ -84,6 +103,13 @@ namespace LicenseNexus.LoadTests.Helpers
                 .RuleFor(p => p.ProductTypeId, f => TypeIds.Length > 0 ? f.PickRandom(TypeIds) : null)
                 .RuleFor(p => p.UnitMeasureId, f => UnitMeasureIds.Length > 0 ? f.PickRandom(UnitMeasureIds) : null)
                 .RuleFor(p => p.CurrencyId, f => CurrencyIds.Length > 0 ? f.PickRandom(CurrencyIds) : null);
+
+            PartialPatchFaker = new Faker<ProductPatchFieldsDto>()
+                .RuleFor(p => p.Title, f => f.Commerce.ProductName())
+                .RuleFor(p => p.ShortDescription, f => f.Lorem.Sentence())
+                .RuleFor(p => p.IsPromo, f => f.Random.Bool())
+                .RuleFor(p => p.IsTop, f => f.Random.Bool())
+                .RuleFor(p => p.IsNew, f => f.Random.Bool());
             
             PostFaker = new Faker<ProductRequestDto>()
                 .RuleFor(p => p.Sku, f => f.Commerce.Ean13())
@@ -111,17 +137,17 @@ namespace LicenseNexus.LoadTests.Helpers
                 .RuleFor(o => o.InvoiceRequested, f => f.Random.Bool());
 
             OrderProductFaker = new Faker<OrderProductRequestDto>()
-                .RuleFor(op => op.ProductId, f => GetRandomProductId())
+                .RuleFor(op => op.ProductId, _ => GetRandomProductId())
                 .RuleFor(op => op.PriceId, (f, op) => 
                 {
-                    var product = ProductsMap[op.ProductId];
-                    return f.PickRandom(product.Prices).Id;
+                    var meta = ProductsMetaMap[op.ProductId];
+                    return meta.PriceIds.Length > 0 ? f.PickRandom(meta.PriceIds) : 0;
                 })
                 .RuleFor(op => op.Quantity, (f, op) => 
                 {
-                    var product = ProductsMap[op.ProductId];
-                    var min = Math.Max(1, product.Attributes.QuantityMin);
-                    var max = Math.Max(min, product.Attributes.QuantityMax);
+                    var meta = ProductsMetaMap[op.ProductId];
+                    var min = Math.Max(1, meta.QuantityMin);
+                    var max = Math.Max(min, meta.QuantityMax);
                     return f.Random.Int(min, max);
                 })
                 .RuleFor(op => op.CustomerPrice, f => f.Finance.Amount(10, 500))
@@ -131,19 +157,20 @@ namespace LicenseNexus.LoadTests.Helpers
         public static int GetRandomProductId()
         {
             if (ProductIds.Length == 0) throw new Exception("ProductIds not initialized!");
-            return ProductIds[Random.Next(ProductIds.Length)];
+            return ProductIds[Random.Shared.Next(ProductIds.Length)];
         }
         
         public static int GetRandomVendorId()
         {
             if (VendorIds.Length == 0) throw new Exception("VendorIds not initialized!");
-            return VendorIds[Random.Next(VendorIds.Length)];
+            return VendorIds[Random.Shared.Next(VendorIds.Length)];
         }
 
         public static ProductPatchFieldsDto GetRandomPatch() => PatchFaker.Generate();
+        public static ProductPatchFieldsDto GetRandomPartialPatch() => PartialPatchFaker.Generate();
         public static ProductRequestDto GetRandomNewProduct() => PostFaker.Generate();
         //public static ProductFilterDto GetRandomFilter() => FilterFaker.Generate();
-        public static double GetRandomDouble() => Random.NextDouble();
+        public static double GetRandomDouble() => Random.Shared.NextDouble();
         
         public static OrderRequestDto GetRandomOrder() => OrderFaker.Generate();
         
@@ -155,17 +182,17 @@ namespace LicenseNexus.LoadTests.Helpers
         public static string GetRandomSearchTerm()
         {
             if (SearchTerms.Length == 0) return "Laptop"; // Fallback
-            return SearchTerms[Random.Next(SearchTerms.Length)];
+            return SearchTerms[Random.Shared.Next(SearchTerms.Length)];
         }
         
         public static ProductFilterDto GetRandomFilter() 
         {
-            return PreGeneratedFilters[Random.Next(PreGeneratedFilters.Length)];
+            return PreGeneratedFilters[Random.Shared.Next(PreGeneratedFilters.Length)];
         }
     
         public static string GetRandomPreGeneratedUrl()
         {
-            return PreGeneratedSearchUrls[Random.Next(PreGeneratedSearchUrls.Length)];
+            return PreGeneratedSearchUrls[Random.Shared.Next(PreGeneratedSearchUrls.Length)];
         }
     
         private static string BuildQueryString(ProductFilterDto filter)

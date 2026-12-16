@@ -12,12 +12,12 @@ public class MixedScenarioBuilder
     public static ScenarioProps[] Build(
         HttpClient httpClient,
         string baseUrl,
-        int concurrentUsers,
+        int targetRps,
         TimeSpan warmUpDuration,
         TimeSpan loadDuration)
     {
-        int readCopies = (int)Math.Round(concurrentUsers * 0.8);
-        int writeCopies = concurrentUsers - readCopies;
+        int readCopies = (int)Math.Round(targetRps * 0.8);
+        int writeCopies = targetRps - readCopies;
         
         var readScenario = Scenario.Create("mixed_read_scenario", async context =>
         {
@@ -29,11 +29,8 @@ public class MixedScenarioBuilder
             
             return await Http.Send(httpClient, request);
         })
-        .WithoutWarmUp()
-        .WithLoadSimulations(
-            Simulation.RampingConstant(copies: readCopies, during: warmUpDuration),
-            Simulation.KeepConstant(copies: readCopies, during: loadDuration)
-        );
+        .WithWarmUpSimulations(Simulation.RampingInject(rate: readCopies, interval: TimeSpan.FromSeconds(1), during: warmUpDuration))
+        .WithLoadSimulations(Simulation.Inject(rate: readCopies, interval: TimeSpan.FromSeconds(1), during: loadDuration));
         
         var writeScenario = Scenario.Create("mixed_write_scenario", async context =>
         {
@@ -50,11 +47,8 @@ public class MixedScenarioBuilder
 
             return await Http.Send(httpClient, request);
         })
-        .WithoutWarmUp()
-        .WithLoadSimulations(
-            Simulation.RampingConstant(copies: writeCopies, during: warmUpDuration),
-            Simulation.KeepConstant(copies: writeCopies, during: loadDuration)
-        );
+        .WithWarmUpSimulations(Simulation.RampingInject(rate: writeCopies, interval: TimeSpan.FromSeconds(1), during: warmUpDuration))
+        .WithLoadSimulations(Simulation.Inject(rate: writeCopies, interval: TimeSpan.FromSeconds(1), during: loadDuration));
         
         return new[] { readScenario, writeScenario };
     }

@@ -1,4 +1,5 @@
-﻿using LicenseNexus.Domain.Entities;
+﻿using System.Runtime;
+using LicenseNexus.Domain.Entities;
 using LicenseNexus.Domain.Interfaces;
 using LicenseNexus.Domain.Models;
 using LicenseNexus.Infrastructure.Data.Contexts;
@@ -52,11 +53,11 @@ public class ProductCacheService : IProductCacheService
     {
         await _redisDb.ExecuteAsync("flushall");
         var allProducts = await GetBaseQuery().ToListAsync();
-        var allVendors = await _sqlContext.Vendors.ToListAsync();
-        var allProductTypes = await _sqlContext.ProductTypes.ToListAsync();
-        var allCategories = await _sqlContext.Categories.Include(c => c.ProductGroups).ToListAsync();
-        var allUnitMeasures = await _sqlContext.UnitMeasures.ToListAsync();
-        var allCurrencies = await _sqlContext.Currencies.ToListAsync();
+        var allVendors = await _sqlContext.Vendors.AsNoTracking().ToListAsync();
+        var allProductTypes = await _sqlContext.ProductTypes.AsNoTracking().ToListAsync();
+        var allCategories = await _sqlContext.Categories.AsNoTracking().Include(c => c.ProductGroups).ToListAsync();
+        var allUnitMeasures = await _sqlContext.UnitMeasures.AsNoTracking().ToListAsync();
+        var allCurrencies = await _sqlContext.Currencies.AsNoTracking().ToListAsync();
 
         var pipeline = new Pipeline(_redisDb);
         List<Task> cacheTasks = new List<Task>();
@@ -125,7 +126,15 @@ public class ProductCacheService : IProductCacheService
             await CacheProductModelAsync(redisModel);
         }
 
+        allProducts.Clear();
+        allProducts.TrimExcess();
+
         await CreateProductIndexAsync();
+
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
     
     public async Task CreateProductIndexAsync()
@@ -165,6 +174,7 @@ public class ProductCacheService : IProductCacheService
     private IQueryable<Product> GetBaseQuery()
     {
         return _sqlContext.Products
+            .AsNoTracking()
             .Include(p => p.Vendor)
             .Include(p => p.ProductType)
             .Include(p => p.UnitMeasure)

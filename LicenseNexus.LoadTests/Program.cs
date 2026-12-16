@@ -1,6 +1,7 @@
 ﻿using NBomber.CSharp;
 using LicenseNexus.LoadTests.Helpers;
 using LicenseNexus.LoadTests.Scenarios;
+using System.Runtime;
 using System.Text.Json;
 using NBomber.Contracts.Stats;
 using LicenseNexus.Domain.Models;
@@ -10,7 +11,13 @@ using OpenTelemetry;
 using OpenTelemetry.Exporter;
 
 Environment.SetEnvironmentVariable("OTEL_DOTNET_EXPERIMENTAL_OTLP_EMIT_EXCEPTION_LOG", "true");
-using var httpClient = new HttpClient();
+using var httpClient = new HttpClient(new SocketsHttpHandler
+{
+    UseCookies = false,
+    UseProxy = false,
+    MaxConnectionsPerServer = 1024,
+    PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5)
+});
 
 var otelSink = new OpenTelemetrySink(new OtlpExporterOptions {
     Endpoint = new Uri("http://127.0.0.1:9090/api/v1/otlp/v1/metrics"),
@@ -19,29 +26,63 @@ var otelSink = new OpenTelemetrySink(new OtlpExporterOptions {
 });
 
 // Configuration
+var targetArchitecture = TargetArchitecture.Redis; // TargetArchitecture.Mongo або TargetArchitecture.Redis
+var runLabel = "100000"; // додатковий тег прогону, напр. "1000", "100000", "test"
+var prometheusUrl = "http://localhost:9090";
 var baseUrl = "http://localhost:5000"; 
 var warmUpDuration = TimeSpan.FromSeconds(30);
-var loadDuration = TimeSpan.FromMinutes(1);
-var concurrentUsers = 100;
+var loadDuration = TimeSpan.FromMinutes(2);
+var coolDownDuration = TimeSpan.FromSeconds(30);
+var concurrentUsers = 100; // for closed model
 
-var products = await FetchProductsAsync(httpClient, $"{baseUrl}/api/product");
-var vendorIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/vendor");
-var groupIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/productgroup");
-var typeIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/producttype");
-var unitMeasureIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/unitmeasure");
-var currencyIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/currency");
-var customerIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/customer");
-var orderStatusIds = await FetchIdsAsync(httpClient, $"{baseUrl}/api/orderstatus");
-var terms = products
-    .Select(p => p.Title)
-    .Where(x => !string.IsNullOrEmpty(x))
-    .SelectMany(x => x!.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-    .Where(x => x.Length > 3) // taking 3+ letter word TODO: mb change later
-    .Distinct()
-    .ToArray();
-var tagsNames = await FetchPropertyStringValuesAsync(httpClient, $"{baseUrl}/api/tag", "name");
+var validScenarios = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    "read", "write", "mixed", "consistency", "checkout", "textsearch", "put", "patch"
+};
 
-PayloadGenerator.Initialize(products, vendorIds, groupIds, typeIds, unitMeasureIds, currencyIds, customerIds, orderStatusIds, terms, tagsNames);
+var targetScenario = args.Length > 0 ? args[0].ToLowerInvariant() : "read";
+if (!validScenarios.Contains(targetScenario))
+{
+    Console.WriteLine($"Scenario '{targetScenario}' not found. Valid scenarios: {string.Join(", ", validScenarios)}");
+    return;
+}
+
+if (args.Length > 1 && Enum.TryParse<TargetArchitecture>(args[1], ignoreCase: true, out var cliArchitecture))
+{
+    targetArchitecture = cliArchitecture;
+}
+
+var requiresProductsPayload = targetScenario != "read";
+await InitializePayloadsAsync(httpClient, baseUrl, requiresProductsPayload);
+
+async Task InitializePayloadsAsync(HttpClient client, string apiBaseUrl, bool fetchAllProducts)
+{
+    var products = fetchAllProducts
+        ? await FetchProductsAsync(client, $"{apiBaseUrl}/api/product")
+        : [];
+    var vendorIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/vendor");
+    var groupIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/productgroup");
+    var typeIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/producttype");
+    var unitMeasureIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/unitmeasure");
+    var currencyIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/currency");
+    var customerIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/customer");
+    var orderStatusIds = await FetchIdsAsync(client, $"{apiBaseUrl}/api/orderstatus");
+    var terms = fetchAllProducts
+        ? products
+            .Select(p => p.Title)
+            .Where(x => !string.IsNullOrEmpty(x))
+            .SelectMany(x => x!.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(x => x.Length > 3) // taking 3+ letter word TODO: mb change later
+            .Distinct()
+            .ToArray()
+        : [];
+    var tagsNames = await FetchPropertyStringValuesAsync(client, $"{apiBaseUrl}/api/tag", "name");
+
+    PayloadGenerator.Initialize(products, vendorIds, groupIds, typeIds, unitMeasureIds, currencyIds, customerIds, orderStatusIds, terms, tagsNames);
+
+    products.Clear();
+    products.TrimExcess();
+}
 
 async Task<int[]> FetchIdsAsync(HttpClient client, string url)
 {
@@ -106,12 +147,12 @@ async Task<List<ProductModel>> FetchProductsAsync(HttpClient client, string url)
             return new List<ProductModel>();
         }
 
-        var jsonString = await response.Content.ReadAsStringAsync();
+        await using var stream = await response.Content.ReadAsStreamAsync();
         var options = new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true
         };
-        return JsonSerializer.Deserialize<List<ProductModel>>(jsonString, options) ?? new List<ProductModel>();
+        return await JsonSerializer.DeserializeAsync<List<ProductModel>>(stream, options) ?? new List<ProductModel>();
     }
     catch (Exception ex)
     {
@@ -124,16 +165,19 @@ async Task<List<ProductModel>> FetchProductsAsync(HttpClient client, string url)
 var readScenario = ReadHeavyScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
 
 // Write-Heavy Scenario (80% PATCH, 20% POST)
-var writeScenario = WriteHeavyScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
+var writeScenario = WriteHeavyScenarioBuilder.Build(httpClient, baseUrl, 600, warmUpDuration, loadDuration);
 
 // Mixed Scenario (80% Read, 20% PATCH)
-var mixedScenario = MixedScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
+var mixedScenario = MixedScenarioBuilder.Build(httpClient, baseUrl, 1000, warmUpDuration, loadDuration);
 
 var consistencyScenario = ConsistencyTestScenarioBuilder.Build(httpClient, baseUrl);
 
 var checkoutScenario = CheckoutScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
 
 var textSearchScenario = TextSearchScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
+
+var putUpdateScenarioBuilder = PutUpdateScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
+var patchUpdateScenarioBuilder = PatchUpdateScenarioBuilder.Build(httpClient, baseUrl, concurrentUsers, warmUpDuration, loadDuration);
 
 var scenarioDict = new Dictionary<string, ScenarioProps[]>
 {
@@ -142,29 +186,39 @@ var scenarioDict = new Dictionary<string, ScenarioProps[]>
     { "mixed", mixedScenario },
     { "consistency", consistencyScenario },
     { "checkout", [checkoutScenario] },
-    { "textsearch", [textSearchScenario] }
+    { "textsearch", [textSearchScenario] },
+    { "put", [putUpdateScenarioBuilder] },
+    { "patch", [patchUpdateScenarioBuilder] },
 };
 
-var prefix = "mongo_100000";
-
-var targetScenario = args.Length > 0 ? args[0].ToLower() : "read";
-
-if (!scenarioDict.ContainsKey(targetScenario))
-{
-    Console.WriteLine($"Scenario '{targetScenario}' not found. Valid scenarios: {string.Join(", ", scenarioDict.Keys)}");
-    return;
-}
+var archPrefix = targetArchitecture.ToString().ToLowerInvariant();
+var prefix = string.IsNullOrWhiteSpace(runLabel) ? archPrefix : $"{archPrefix}_{runLabel}";
 
 var selectedScenario = scenarioDict[targetScenario];
 var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 var reportFolder = $"./reports/{timestamp}_{prefix}_{targetScenario}";
 Directory.CreateDirectory(reportFolder);
 
-HardwareMonitor.Start($"{reportFolder}/{prefix}_{targetScenario}_load_test_metrics.csv");
+GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+GC.WaitForPendingFinalizers();
+GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+var metricsExporter = new PrometheusMetricsExporter(prometheusBaseUrl: prometheusUrl);
+metricsExporter.Start();
+
+//HardwareMonitor.Start($"{reportFolder}/{prefix}_{targetScenario}_load_test_metrics.csv");
+
 NBomberRunner
     .RegisterScenarios(selectedScenario)
     .WithReportFileName($"{prefix}_{targetScenario}_load_test_report")
     .WithReportFolder(reportFolder)
     .WithReportFormats(ReportFormat.Html, ReportFormat.Md)
     .WithReportingSinks(otelSink).Run();
-HardwareMonitor.Stop();
+//HardwareMonitor.Stop();
+
+await metricsExporter.ExportAsync(
+    architecture: targetArchitecture,
+    outputDirectory: Path.Combine(reportFolder, "metrics"),
+    filePrefix: $"{prefix}_{targetScenario}",
+    coolDownDuration: coolDownDuration);
