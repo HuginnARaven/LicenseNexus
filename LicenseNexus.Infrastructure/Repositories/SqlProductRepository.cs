@@ -24,9 +24,14 @@ public class SqlProductRepository : BaseSqlRepository<Product>, IProductReposito
         return product == null ? null : MapToModel(product);
     }
 
-    public async Task<IEnumerable<ProductModel>> GetAllAsync()
+    public async Task<IEnumerable<ProductModel>> GetAllAsync(int afterId = 0, int limit = 5000)
     {
-        var products = await GetBaseQuery().ToListAsync();
+        var safeLimit = limit <= 0 ? 5000 : limit;
+        var products = await GetBaseQuery()
+            .Where(p => p.Id > afterId)
+            .OrderBy(p => p.Id)
+            .Take(safeLimit)
+            .ToListAsync();
         return products.Select(MapToModel);
     }
 
@@ -68,6 +73,7 @@ public class SqlProductRepository : BaseSqlRepository<Product>, IProductReposito
         //     query = query.Where(p => p.Prices.Any(pr => pr.Price <= maxPrice));
         // }
         
+        // TODO: Temporary workaround for locale-formatted PriceFrom/PriceTo values in PayloadGenerator (missing InvariantCulture caused huge numbers). Remove or simplify to direct (decimal) cast once PayloadGenerator uses InvariantCulture for new benchmark runs.
         const double maxSqlPrice = 9_000_000_000_000_000d;
         static decimal ClampToSqlDecimal(double value) =>
             value >= maxSqlPrice ? 9_000_000_000_000_000m :

@@ -7,7 +7,7 @@ namespace LicenseNexus.Application.Interfaces;
 public interface IProductService
 {
     Task<ProductResponseDto?> GetByIdAsync(int id);
-    Task<IEnumerable<ProductModel>> GetAllAsync();
+    Task<IEnumerable<ProductModel>> GetAllAsync(int afterId = 0, int limit = 5000);
     Task<PaginatedResult<ProductListItemModel>> GetPaginatedAsync(ProductFilterDto filter);
     Task<ProductModel?> AddAsync(ProductRequestDto product);
     Task UpdateAsync(int id, ProductRequestDto product);

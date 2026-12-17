@@ -3,7 +3,7 @@ Set-Location $repoRoot
 
 Write-Host "Repository root detected: $((Get-Location).Path)" -ForegroundColor DarkGray
 
-# Target architecture: "Mongo" or "Redis"
+# Target architecture: "Mongo", "Redis", or "Sql"
 $architecture = "Redis"
 
 # Available scenarios: "read", "textsearch", "put", "patch", "write", "mixed", "checkout", "consistency"
@@ -15,8 +15,10 @@ switch ($architecture.Trim().ToLowerInvariant()) {
     "redis"   { $normalizedArch = "Redis" }
     "mongo"   { $normalizedArch = "Mongo" }
     "mongodb" { $normalizedArch = "Mongo" }
+    "sql"     { $normalizedArch = "Sql" }
+    "mssql"   { $normalizedArch = "Sql" }
     default {
-        Write-Host "ERROR: Invalid architecture '$architecture'. Expected 'Mongo' or 'Redis'." -ForegroundColor Red
+        Write-Host "ERROR: Invalid architecture '$architecture'. Expected 'Mongo', 'Redis', or 'Sql'." -ForegroundColor Red
         exit 1
     }
 }

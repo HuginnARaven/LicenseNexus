@@ -29,9 +29,9 @@ public class ProductService(
         return MapModelToDto(res);
     }
 
-    public async Task<IEnumerable<ProductModel>> GetAllAsync()
+    public async Task<IEnumerable<ProductModel>> GetAllAsync(int afterId = 0, int limit = 5000)
     {
-        return await productRepository.GetAllAsync();
+        return await productRepository.GetAllAsync(afterId, limit);
     }
 
     public async Task<PaginatedResult<ProductListItemModel>> GetPaginatedAsync(ProductFilterDto filter)
@@ -175,7 +175,7 @@ public class ProductService(
     public async Task UpdateProductPrice(int productId, int priceId, ProductPriceRequestDto price)
     {
         await productPriceRequestValidator.ValidateAndThrowAsync(price);
-        if (!await productRepository.ExistsPriceAsync(productId, priceId))
+        if (!await productRepository.ExistsPriceAsync(priceId, productId))
             throw new NotFoundException($"Price with ID {priceId} for product {productId} not found");
 
         var productPrice = new ProductPrice
@@ -195,7 +195,7 @@ public class ProductService(
 
     public async Task DeleteProductPrice(int productId, int priceId)
     {
-        if (!await productRepository.ExistsPriceAsync(productId, priceId))
+        if (!await productRepository.ExistsPriceAsync(priceId, productId))
             throw new NotFoundException($"Price with ID {priceId} for product {productId} not found");
         await productRepository.DeletePrice(productId, priceId);
     }

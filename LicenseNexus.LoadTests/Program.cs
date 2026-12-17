@@ -26,7 +26,7 @@ var otelSink = new OpenTelemetrySink(new OtlpExporterOptions {
 });
 
 // Configuration
-var targetArchitecture = TargetArchitecture.Redis; // TargetArchitecture.Mongo або TargetArchitecture.Redis
+var targetArchitecture = TargetArchitecture.Redis; // TargetArchitecture.Mongo, TargetArchitecture.Redis або TargetArchitecture.Sql
 var runLabel = "100000"; // додатковий тег прогону, напр. "1000", "100000", "test"
 var prometheusUrl = "http://localhost:9090";
 var baseUrl = "http://localhost:5000"; 
@@ -136,29 +136,57 @@ async Task<string[]> FetchPropertyStringValuesAsync(HttpClient client, string ur
     }
 }
 
-async Task<List<ProductModel>> FetchProductsAsync(HttpClient client, string url)
+async Task<List<ProductModel>> FetchProductsAsync(HttpClient client, string url, int batchSize = 5000)
 {
+    var allProducts = new List<ProductModel>();
+    var afterId = 0;
+    var options = new JsonSerializerOptions
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     try
     {
-        var response = await client.GetAsync(url);
-        if (!response.IsSuccessStatusCode)
+        while (true)
         {
-            Console.WriteLine($"Error loading from {url}: {response.StatusCode}");
-            return new List<ProductModel>();
+            var batchUrl = $"{url}?afterId={afterId}&limit={batchSize}";
+            var response = await client.GetAsync(batchUrl);
+            if (!response.IsSuccessStatusCode)
+            {
+                Console.WriteLine($"Error loading from {batchUrl}: {response.StatusCode}");
+                break;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            var batch = await JsonSerializer.DeserializeAsync<List<ProductModel>>(stream, options);
+            if (batch == null || batch.Count == 0)
+            {
+                break;
+            }
+
+            var lastId = batch[^1].Id;
+            if (lastId <= afterId)
+            {
+                break;
+            }
+
+            allProducts.AddRange(batch);
+            afterId = lastId;
+
+            if (batch.Count < batchSize)
+            {
+                break;
+            }
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync();
-        var options = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        };
-        return await JsonSerializer.DeserializeAsync<List<ProductModel>>(stream, options) ?? new List<ProductModel>();
+        Console.WriteLine($"Loaded {allProducts.Count} products in batches (batchSize={batchSize}).");
     }
     catch (Exception ex)
     {
         Console.WriteLine($"Parsing error {url}: {ex.Message}");
-        return new List<ProductModel>();
     }
+
+    return allProducts;
 }
 
 // Read-Heavy Scenario (Product Search & Pagination)

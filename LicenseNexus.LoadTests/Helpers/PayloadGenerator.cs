@@ -202,6 +202,7 @@ namespace LicenseNexus.LoadTests.Helpers
             if (filter.GroupId.HasValue) queryParams.Add($"GroupId={filter.GroupId}"); 
             if (filter.VendorId.HasValue) queryParams.Add($"VendorId={filter.VendorId}"); 
             //if (!string.IsNullOrEmpty(filter.Search)) queryParams.Add($"Search={Uri.EscapeDataString(filter.Search)}"); 
+            // TODO: Format PriceFrom and PriceTo with ToString("F2", CultureInfo.InvariantCulture) before starting new benchmark runs (and remove the ClampToSqlDecimal workaround in SqlProductRepository).
             if (filter.PriceFrom.HasValue) queryParams.Add($"PriceFrom={filter.PriceFrom}"); 
             if (filter.PriceTo.HasValue) queryParams.Add($"PriceTo={filter.PriceTo}"); 
             if (filter.IsPromo.HasValue) queryParams.Add($"IsPromo={filter.IsPromo.Value.ToString().ToLower()}");

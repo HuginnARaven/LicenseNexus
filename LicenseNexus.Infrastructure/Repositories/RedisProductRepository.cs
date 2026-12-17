@@ -48,22 +48,39 @@ public class RedisProductRepository: IProductRepository
         return await _cache.CacheProductByIdAsync(id);
     }
 
-    public async Task<IEnumerable<ProductModel>> GetAllAsync()
+    public async Task<IEnumerable<ProductModel>> GetAllAsync(int afterId = 0, int limit = 5000)
     {
+        var safeLimit = limit <= 0 ? 5000 : limit;
         var server = _redisDb.Multiplexer.GetServer(_redisDb.Multiplexer.GetEndPoints().First());
-        var products = new List<ProductModel>();
-        var keysToFetch = new List<string>();
-    
-        await foreach (var key in server.KeysAsync(pattern: "product:*"))
+        var candidateIds = new List<int>();
+        const string keyPrefix = "product:";
+
+        await foreach (var key in server.KeysAsync(pattern: "product:*", pageSize: 5000))
         {
-            keysToFetch.Add(key!);
-            
+            var keyStr = (string?)key;
+            if (keyStr != null && keyStr.StartsWith(keyPrefix, StringComparison.Ordinal) && int.TryParse(keyStr.AsSpan(keyPrefix.Length), out var parsedId) && parsedId > afterId)
+            {
+                candidateIds.Add(parsedId);
+            }
+        }
+
+        candidateIds.Sort();
+
+        var batchCount = Math.Min(safeLimit, candidateIds.Count);
+        var products = new List<ProductModel>(batchCount);
+        var keysToFetch = new List<string>(1000);
+
+        for (var i = 0; i < batchCount; i++)
+        {
+            keysToFetch.Add($"{keyPrefix}{candidateIds[i]}");
+
             if (keysToFetch.Count >= 1000)
             {
                 await FetchAndAddProductsAsync(keysToFetch, products);
                 keysToFetch.Clear();
             }
         }
+
         if (keysToFetch.Count > 0)
         {
             await FetchAndAddProductsAsync(keysToFetch, products);

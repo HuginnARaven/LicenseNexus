@@ -20,9 +20,9 @@ namespace LicenseNexus.API.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> GetAll()
+        public async Task<IActionResult> GetAll([FromQuery] int afterId = 0, [FromQuery] int limit = 5000)
         {
-            var products = await productService.GetAllAsync();
+            var products = await productService.GetAllAsync(afterId, limit);
             return Ok(products);
         }
         

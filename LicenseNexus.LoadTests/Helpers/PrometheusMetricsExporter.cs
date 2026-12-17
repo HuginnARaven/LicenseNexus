@@ -65,7 +65,7 @@ public sealed class PrometheusMetricsExporter
         using var httpClient = new HttpClient();
         httpClient.Timeout = TimeSpan.FromSeconds(20);
 
-        Console.WriteLine($"[PrometheusExporter] Exporting 6 CSV files ({architecture} architecture) for window {_startTimeUtc.Value.ToLocalTime():HH:mm:ss} .. {endTimeUtc.ToLocalTime():HH:mm:ss}...");
+        Console.WriteLine($"[PrometheusExporter] Exporting {targets.Length * 2} CSV files ({architecture} architecture) for window {_startTimeUtc.Value.ToLocalTime():HH:mm:ss} .. {endTimeUtc.ToLocalTime():HH:mm:ss}...");
 
         foreach (var (shortName, containerName) in targets)
         {
@@ -85,19 +85,27 @@ public sealed class PrometheusMetricsExporter
 
     private static (string ShortName, string ContainerName)[] GetTargetContainers(TargetArchitecture architecture)
     {
-        var secondaryTarget = architecture switch
+        return architecture switch
         {
-            TargetArchitecture.Redis => ("redis", "licensenexus_redis"),
-            TargetArchitecture.Mongo => ("mongo", "licensenexus_mongo"),
+            TargetArchitecture.Redis =>
+            [
+                ("redis", "licensenexus_redis"),
+                ("mssql", "licensenexus_mssql"),
+                ("api", "licensenexus_api")
+            ],
+            TargetArchitecture.Mongo =>
+            [
+                ("mongo", "licensenexus_mongo"),
+                ("mssql", "licensenexus_mssql"),
+                ("api", "licensenexus_api")
+            ],
+            TargetArchitecture.Sql =>
+            [
+                ("mssql", "licensenexus_mssql"),
+                ("api", "licensenexus_api")
+            ],
             _ => throw new ArgumentOutOfRangeException(nameof(architecture), architecture, "Unsupported target architecture.")
         };
-
-        return
-        [
-            secondaryTarget,
-            ("mssql", "licensenexus_mssql"),
-            ("api", "licensenexus_api")
-        ];
     }
 
     private async Task<Dictionary<long, double>> QueryRangeAsync(

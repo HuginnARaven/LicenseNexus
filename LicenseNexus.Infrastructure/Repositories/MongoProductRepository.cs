@@ -25,9 +25,14 @@ public class MongoProductRepository : IProductRepository
         return MapToModel(doc);
     }
 
-    public async Task<IEnumerable<ProductModel>> GetAllAsync()
+    public async Task<IEnumerable<ProductModel>> GetAllAsync(int afterId = 0, int limit = 5000)
     {
-        var docs = await _collection.Find(_ => true).Limit(100).ToListAsync();
+        var safeLimit = limit <= 0 ? 5000 : limit;
+        var docs = await _collection
+            .Find(x => x.ProductId > afterId)
+            .SortBy(x => x.ProductId)
+            .Limit(safeLimit)
+            .ToListAsync();
         return docs.Select(MapToModel);
     }
 

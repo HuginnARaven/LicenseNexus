@@ -6,7 +6,7 @@ namespace LicenseNexus.Domain.Interfaces;
 public interface IProductRepository
 {
     Task<ProductModel?> GetByIdAsync(int id);
-    Task<IEnumerable<ProductModel>> GetAllAsync();
+    Task<IEnumerable<ProductModel>> GetAllAsync(int afterId = 0, int limit = 5000);
     Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default);
     Task<PaginatedResult<ProductListItemModel>> GetPaginatedAsync(
         int page, int pageSize, 

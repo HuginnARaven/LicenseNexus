@@ -8,6 +8,10 @@ public class ExtendedSqlContext : BaseSqlContext
     public ExtendedSqlContext(DbContextOptions<ExtendedSqlContext> options) : base(options)
     {
     }
+
+    protected ExtendedSqlContext(DbContextOptions options) : base(options)
+    {
+    }
     
     public DbSet<Product> Products { get; set; }
     public DbSet<ProductPrice> ProductPrices { get; set; }

@@ -65,6 +65,11 @@ public class GlobalExceptionHandler : IExceptionHandler
                 statusCode = StatusCodes.Status409Conflict;
                 detail = "A unique constraint violation occurred. A record with this unique identifier or name already exists in the database.";
                 break;
+
+            case SqlException sqlEx when sqlEx.Number == 547:
+                statusCode = StatusCodes.Status409Conflict;
+                detail = "A database constraint violation occurred.";
+                break;
             
             case DbUpdateException dbEx when dbEx.InnerException is SqlException innerSqlEx && innerSqlEx.Number is 2601 or 2627:
                 statusCode = StatusCodes.Status409Conflict;

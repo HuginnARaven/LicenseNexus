@@ -31,7 +31,7 @@ builder.Services.AddProblemDetails();
 
 var archMode = builder.Configuration["ArchitectureMode"];
 
-if (archMode == "Redis")
+if (string.Equals(archMode, "Redis", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddScoped<DbContext>(provider => provider.GetRequiredService<ExtendedSqlContext>());
     builder.Services.AddScoped<BaseSqlContext>(provider => provider.GetRequiredService<ExtendedSqlContext>());
@@ -49,7 +49,24 @@ if (archMode == "Redis")
     builder.Services.AddScoped<IProductCacheService, ProductCacheService>();
     builder.Services.AddScoped<IProductSyncService, RedisProductSyncService>();
 }
-else // Mongo
+else if (string.Equals(archMode, "Sql", StringComparison.OrdinalIgnoreCase))
+{
+    // TODO: Switch forwarding to IndexedSqlContext once the dedicated indexed SQL database is configured.
+    builder.Services.AddScoped<DbContext>(provider => provider.GetRequiredService<ExtendedSqlContext>());
+    builder.Services.AddScoped<BaseSqlContext>(provider => provider.GetRequiredService<ExtendedSqlContext>());
+
+    builder.Services.AddScoped<IProductRepository, SqlProductRepository>();
+    builder.Services.AddScoped<IVendorRepository, SqlVendorRepository>();
+    builder.Services.AddScoped<ICategoryRepository, SqlCategoryRepository>();
+    builder.Services.AddScoped<IProductGroupRepository, SqlProductGroupRepository>();
+    builder.Services.AddScoped<ICurrencyRepository, SqlCurrencyRepository>();
+    builder.Services.AddScoped<IUnitMeasureRepository, SqlUnitMeasureRepository>();
+    builder.Services.AddScoped<IProductTypeRepository, SqlProductTypeRepository>();
+    builder.Services.AddScoped<ITagRepository, SqlTagRepository>();
+
+    builder.Services.AddScoped<IProductSyncService, NoOpProductSyncService>();
+}
+else // Mongo / MongoDb
 {
     builder.Services.AddScoped<DbContext>(provider => provider.GetRequiredService<BaseSqlContext>());
     
@@ -111,7 +128,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 
-if (archMode == "Redis")
+if (string.Equals(archMode, "Redis", StringComparison.OrdinalIgnoreCase))
 {
     using (var scope = app.Services.CreateScope())
     {
@@ -133,6 +150,10 @@ if (archMode == "Redis")
             logger.LogError(ex, "Error populating Redis cache.");
         }
     }
+}
+else if (string.Equals(archMode, "Sql", StringComparison.OrdinalIgnoreCase))
+{
+    app.Logger.LogInformation("Starting API in pure SQL architecture mode.");
 }
 else
 {
